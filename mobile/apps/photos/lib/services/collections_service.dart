@@ -93,6 +93,16 @@ class CollectionsService {
   bool _hasDeferredFolderPaths = false;
   final _collectionIDToCollections = <int, Collection>{};
   final _cachedKeys = <int, Uint8List>{};
+  final _deletedCollectionLocalCandidates = <int, EnteFile>{};
+
+  Map<int, EnteFile> takeDeletedCollectionLocalCandidates() {
+    if (_deletedCollectionLocalCandidates.isEmpty) {
+      return const {};
+    }
+    final taken = Map<int, EnteFile>.of(_deletedCollectionLocalCandidates);
+    _deletedCollectionLocalCandidates.clear();
+    return taken;
+  }
   final _cachedUserIdToUser = <int, User>{};
   Collection? cachedDefaultHiddenCollection;
   Future<Map<int, int>>? _collectionIDToNewestFileTime;
@@ -239,6 +249,19 @@ class CollectionsService {
     bool shouldFireDeleteEvent = false;
     for (final collection in fetchedCollections) {
       if (collection.isDeleted) {
+        final deletedFiles = await _filesDB.getAllFilesCollection(
+          collection.id,
+        );
+        for (final file in deletedFiles) {
+          final uploadID = file.uploadedFileID;
+          final localID = file.localID;
+          if (uploadID != null &&
+              localID != null &&
+              localID.isNotEmpty &&
+              file.ownerID == ownerID) {
+            _deletedCollectionLocalCandidates[uploadID] = file;
+          }
+        }
         await clearDeletedCollectionData(collection.id);
         if (_collectionIDToCollections.containsKey(collection.id)) {
           shouldFireDeleteEvent = true;

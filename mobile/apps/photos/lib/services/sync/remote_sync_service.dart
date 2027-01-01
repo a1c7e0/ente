@@ -59,6 +59,7 @@ class RemoteSyncService {
   late SharedPreferences _prefs;
   Completer<bool>? _existingSync;
   bool _isExistingSyncSilent = false;
+  final _pendingDeletedLocalCandidates = <int, EnteFile>{};
   StreamSubscription<LocalPhotosUpdatedEvent>? _localPhotosUpdatedSubscription;
 
   bool _hasCleanupStaleEntry = false;
@@ -177,6 +178,10 @@ class RemoteSyncService {
             SyncStopRequestedError,
           }.contains(e.runtimeType)) {
         rethrow;
+      } else if (_pendingDeletedLocalCandidates.isNotEmpty) {
+        // Avoid running LocalSyncService before deleted local candidates are
+        // reconciled against all updated collections on the next sync.
+        canContinue = false;
       }
     } finally {
       completion.complete(canContinue);
@@ -293,6 +298,9 @@ class RemoteSyncService {
       Bus.instance.fire(SyncStatusUpdate(SyncStatus.applyingRemoteDiff));
     }
     await _collectionsService.sync();
+    _pendingDeletedLocalCandidates.addAll(
+      _collectionsService.takeDeletedCollectionLocalCandidates(),
+    );
     // Older clients may need collection diffs replayed from feature cutoffs.
     if (isFirstSync) {
       await _markResetSyncTimeAsDone();
@@ -312,18 +320,17 @@ class RemoteSyncService {
   Future<void> _syncUpdatedCollections(
     final Map<int, int> idsToRemoteUpdationTimeMap,
   ) async {
-    final deletedLocalCandidates = <int, EnteFile>{};
     for (final cid in idsToRemoteUpdationTimeMap.keys) {
       await _syncCollectionDiff(
         cid,
         _collectionsService.getCollectionSyncTime(cid),
-        deletedLocalCandidates: deletedLocalCandidates,
+        deletedLocalCandidates: _pendingDeletedLocalCandidates,
       );
       // Collection metadata can advance remote time without a file diff.
       final remoteUpdateTime = idsToRemoteUpdationTimeMap[cid];
       await _collectionsService.setCollectionSyncTime(cid, remoteUpdateTime);
     }
-    await _ignoreTrulyDeletedLocalFiles(deletedLocalCandidates);
+    await _ignoreTrulyDeletedLocalFiles(_pendingDeletedLocalCandidates);
     _logger.info("All updated collections synced");
     Bus.instance.fire(DiffSyncCompleteEvent());
   }
@@ -350,6 +357,7 @@ class RemoteSyncService {
     if (trulyDeleted.isNotEmpty) {
       await IgnoredFilesService.instance.ignoreDeletedLocalFiles(trulyDeleted);
     }
+    deletedLocalCandidates.clear();
   }
 
   Future<void> _resetAllCollectionsSyncTime() async {
@@ -432,15 +440,10 @@ class RemoteSyncService {
     _logger.info("[Collection-$collectionID] synced");
   }
 
-  Future<void> syncCollection(int collectionID) async {
-    final deletedLocalCandidates = <int, EnteFile>{};
-    await _syncCollectionDiff(
-      collectionID,
-      _collectionsService.getCollectionSyncTime(collectionID),
-      deletedLocalCandidates: deletedLocalCandidates,
-    );
-    await _ignoreTrulyDeletedLocalFiles(deletedLocalCandidates);
-  }
+  Future<void> syncCollection(int collectionID) => _syncCollectionDiff(
+    collectionID,
+    _collectionsService.getCollectionSyncTime(collectionID),
+  );
 
   Future<void> joinAndSyncCollection(
     BuildContext context,
@@ -448,6 +451,9 @@ class RemoteSyncService {
   ) async {
     await _collectionsService.joinPublicCollection(context, collectionID);
     await _collectionsService.sync();
+    _pendingDeletedLocalCandidates.addAll(
+      _collectionsService.takeDeletedCollectionLocalCandidates(),
+    );
     await _syncCollectionDiff(collectionID, 0);
   }
 
