@@ -323,28 +323,33 @@ class RemoteSyncService {
       final remoteUpdateTime = idsToRemoteUpdationTimeMap[cid];
       await _collectionsService.setCollectionSyncTime(cid, remoteUpdateTime);
     }
-    if (deletedLocalCandidates.isNotEmpty) {
-      // Wait until all updated collections are synced so cross-album moves are
-      // still present in FilesDB and are not ignored as deletions.
-      final survivingFiles = await _db.getFilesFromIDs(
-        deletedLocalCandidates.keys.toList(),
-      );
-      final survivingIDs = survivingFiles
-          .map((f) => f.uploadedFileID)
-          .nonNulls
-          .toSet();
-      final trulyDeleted = [
-        for (final entry in deletedLocalCandidates.entries)
-          if (!survivingIDs.contains(entry.key)) entry.value,
-      ];
-      if (trulyDeleted.isNotEmpty) {
-        await IgnoredFilesService.instance.ignoreDeletedLocalFiles(
-          trulyDeleted,
-        );
-      }
-    }
+    await _ignoreTrulyDeletedLocalFiles(deletedLocalCandidates);
     _logger.info("All updated collections synced");
     Bus.instance.fire(DiffSyncCompleteEvent());
+  }
+
+  Future<void> _ignoreTrulyDeletedLocalFiles(
+    Map<int, EnteFile> deletedLocalCandidates,
+  ) async {
+    if (deletedLocalCandidates.isEmpty) {
+      return;
+    }
+    // Wait until all updated collections are synced so cross-album moves are
+    // still present in FilesDB and are not ignored as deletions.
+    final survivingFiles = await _db.getFilesFromIDs(
+      deletedLocalCandidates.keys.toList(),
+    );
+    final survivingIDs = survivingFiles
+        .map((f) => f.uploadedFileID)
+        .nonNulls
+        .toSet();
+    final trulyDeleted = [
+      for (final entry in deletedLocalCandidates.entries)
+        if (!survivingIDs.contains(entry.key)) entry.value,
+    ];
+    if (trulyDeleted.isNotEmpty) {
+      await IgnoredFilesService.instance.ignoreDeletedLocalFiles(trulyDeleted);
+    }
   }
 
   Future<void> _resetAllCollectionsSyncTime() async {
@@ -427,10 +432,15 @@ class RemoteSyncService {
     _logger.info("[Collection-$collectionID] synced");
   }
 
-  Future<void> syncCollection(int collectionID) => _syncCollectionDiff(
-    collectionID,
-    _collectionsService.getCollectionSyncTime(collectionID),
-  );
+  Future<void> syncCollection(int collectionID) async {
+    final deletedLocalCandidates = <int, EnteFile>{};
+    await _syncCollectionDiff(
+      collectionID,
+      _collectionsService.getCollectionSyncTime(collectionID),
+      deletedLocalCandidates: deletedLocalCandidates,
+    );
+    await _ignoreTrulyDeletedLocalFiles(deletedLocalCandidates);
+  }
 
   Future<void> joinAndSyncCollection(
     BuildContext context,

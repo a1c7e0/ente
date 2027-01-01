@@ -39,10 +39,7 @@ class IgnoredFilesService {
   // Only pass rows that already existed with a localID in this device's
   // FilesDB (never raw remote TrashFile IDs, which can collide across Android
   // devices).
-  Future<void> ignoreDeletedLocalFiles(
-    List<EnteFile> deletedFiles, {
-    Future<AssetEntity?> Function(String localID)? assetLoader,
-  }) async {
+  Future<void> ignoreDeletedLocalFiles(List<EnteFile> deletedFiles) async {
     final ignoredFiles = <IgnoredFile>[];
     final seenIDs = <String>{};
 
@@ -69,7 +66,7 @@ class IgnoredFilesService {
       addForMeta(localID, file.title, file.deviceFolder);
       if (!Platform.isAndroid) continue;
       try {
-        final asset = await (assetLoader ?? AssetEntity.fromId)(localID);
+        final asset = await AssetEntity.fromId(localID);
         if (asset != null) {
           addForMeta(
             localID,

@@ -246,7 +246,7 @@ Future<void> _saveLivePhotoOnDroid(
   );
   IgnoredFile ignoreVideoFile = IgnoredFile(
     savedAsset.id,
-    savedAsset.title ?? '',
+    savedAsset.title ?? imageTitle,
     deviceFolderNameFromRelativePath(savedAsset.relativePath) ??
         'remoteDownload',
     "remoteDownload",
