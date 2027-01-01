@@ -437,7 +437,12 @@ class _VideoEditorPageState extends State<VideoEditorPage> {
           title: galleryTitle,
         ));
 
-        final newFile = fileFromAsset(widget.file.deviceFolder ?? '', newAsset);
+        final newFile = fileFromAsset(
+          deviceFolderNameFromRelativePath(newAsset.relativePath) ??
+              widget.file.deviceFolder ??
+              '',
+          newAsset,
+        );
 
         newFile.creationTime = widget.file.creationTime;
         newFile.collectionID = widget.file.collectionID;

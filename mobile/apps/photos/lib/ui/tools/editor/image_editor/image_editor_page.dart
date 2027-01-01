@@ -156,7 +156,9 @@ class _ImageEditorPageState extends State<ImageEditorPage> {
         filename: fileName,
       ));
       final newFile = fileFromAsset(
-        widget.originalFile.deviceFolder ?? '',
+        deviceFolderNameFromRelativePath(newAsset.relativePath) ??
+            widget.originalFile.deviceFolder ??
+            '',
         newAsset,
       );
 

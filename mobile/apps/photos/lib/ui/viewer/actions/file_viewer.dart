@@ -237,20 +237,8 @@ class FileViewerState extends State<FileViewer> {
     return filterOptionGroup;
   }
 
-  String? _preferredPathName(AssetEntity asset) {
-    final relativePath = asset.relativePath;
-    if (relativePath == null || relativePath.isEmpty) {
-      return null;
-    }
-    final segments = relativePath
-        .split("/")
-        .where((segment) => segment.trim().isNotEmpty)
-        .toList(growable: false);
-    if (segments.isEmpty) {
-      return null;
-    }
-    return segments.last;
-  }
+  String? _preferredPathName(AssetEntity asset) =>
+      deviceFolderNameFromRelativePath(asset.relativePath);
 
   Future<int?> _indexOfAsset(
     AssetPathEntity path,

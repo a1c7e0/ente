@@ -14,6 +14,7 @@ import 'package:photos/models/ignored_file.dart';
 import 'package:photos/module/download/decrypt.dart';
 import "package:photos/module/download/file.dart";
 import "package:photos/module/download/manager.dart";
+import "package:photos/module/metadata/local_file.dart";
 import "package:photos/services/ignored_files_service.dart";
 import "package:photos/services/sync/local_sync_service.dart";
 import "package:photos/utils/apple_photos_errors.dart";
@@ -246,7 +247,8 @@ Future<void> _saveLivePhotoOnDroid(
   IgnoredFile ignoreVideoFile = IgnoredFile(
     savedAsset.id,
     savedAsset.title ?? '',
-    savedAsset.relativePath ?? 'remoteDownload',
+    deviceFolderNameFromRelativePath(savedAsset.relativePath) ??
+        'remoteDownload',
     "remoteDownload",
   );
   await IgnoredFilesService.instance.cacheAndInsert([ignoreVideoFile]);
@@ -259,7 +261,8 @@ Future<void> _saveLivePhotoOnDroid(
   ignoreVideoFile = IgnoredFile(
     savedAsset.id,
     savedAsset.title ?? videoTitle,
-    savedAsset.relativePath ?? 'remoteDownload',
+    deviceFolderNameFromRelativePath(savedAsset.relativePath) ??
+        'remoteDownload',
     "remoteDownload",
   );
   await IgnoredFilesService.instance.cacheAndInsert([ignoreVideoFile]);

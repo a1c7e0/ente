@@ -12,6 +12,21 @@ import "package:photos/module/metadata/asset_date_times.dart";
 import "package:photos/module/metadata/exif.dart";
 import "package:photos/module/metadata/filename.dart";
 
+String? deviceFolderNameFromRelativePath(String? relativePath) {
+  if (relativePath == null || relativePath.isEmpty) {
+    return null;
+  }
+  final segments = relativePath
+      .replaceAll('\\', '/')
+      .split('/')
+      .where((segment) => segment.trim().isNotEmpty)
+      .toList(growable: false);
+  if (segments.isEmpty) {
+    return null;
+  }
+  return segments.last;
+}
+
 EnteFile fileFromAsset(String deviceFolder, AssetEntity asset) {
   final resolvedDateTimes = resolveAssetDateTimes(asset);
   final file = EnteFile()

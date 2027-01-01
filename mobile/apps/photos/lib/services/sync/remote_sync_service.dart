@@ -312,14 +312,36 @@ class RemoteSyncService {
   Future<void> _syncUpdatedCollections(
     final Map<int, int> idsToRemoteUpdationTimeMap,
   ) async {
+    final deletedLocalCandidates = <int, EnteFile>{};
     for (final cid in idsToRemoteUpdationTimeMap.keys) {
       await _syncCollectionDiff(
         cid,
         _collectionsService.getCollectionSyncTime(cid),
+        deletedLocalCandidates: deletedLocalCandidates,
       );
       // Collection metadata can advance remote time without a file diff.
       final remoteUpdateTime = idsToRemoteUpdationTimeMap[cid];
       await _collectionsService.setCollectionSyncTime(cid, remoteUpdateTime);
+    }
+    if (deletedLocalCandidates.isNotEmpty) {
+      // Wait until all updated collections are synced so cross-album moves are
+      // still present in FilesDB and are not ignored as deletions.
+      final survivingFiles = await _db.getFilesFromIDs(
+        deletedLocalCandidates.keys.toList(),
+      );
+      final survivingIDs = survivingFiles
+          .map((f) => f.uploadedFileID)
+          .nonNulls
+          .toSet();
+      final trulyDeleted = [
+        for (final entry in deletedLocalCandidates.entries)
+          if (!survivingIDs.contains(entry.key)) entry.value,
+      ];
+      if (trulyDeleted.isNotEmpty) {
+        await IgnoredFilesService.instance.ignoreDeletedLocalFiles(
+          trulyDeleted,
+        );
+      }
     }
     _logger.info("All updated collections synced");
     Bus.instance.fire(DiffSyncCompleteEvent());
@@ -338,7 +360,11 @@ class RemoteSyncService {
     }
   }
 
-  Future<void> _syncCollectionDiff(int collectionID, int sinceTime) async {
+  Future<void> _syncCollectionDiff(
+    int collectionID,
+    int sinceTime, {
+    Map<int, EnteFile>? deletedLocalCandidates,
+  }) async {
     _logger.info(
       "[Collection-$collectionID] fetch diff silently: $_isExistingSyncSilent "
       "since: $sinceTime",
@@ -358,7 +384,11 @@ class RemoteSyncService {
       (file) => !existingUploadIDs.contains(file.uploadedFileID),
     );
     if (diff.deletedFiles.isNotEmpty) {
-      await _syncCollectionDiffDelete(diff, collectionID);
+      await _syncCollectionDiffDelete(
+        diff,
+        collectionID,
+        deletedLocalCandidates: deletedLocalCandidates,
+      );
     }
     if (diff.updatedFiles.isNotEmpty) {
       await _storeDiff(diff.updatedFiles, existingUploadIDs);
@@ -391,6 +421,7 @@ class RemoteSyncService {
       return await _syncCollectionDiff(
         collectionID,
         _collectionsService.getCollectionSyncTime(collectionID),
+        deletedLocalCandidates: deletedLocalCandidates,
       );
     }
     _logger.info("[Collection-$collectionID] synced");
@@ -410,11 +441,28 @@ class RemoteSyncService {
     await _syncCollectionDiff(collectionID, 0);
   }
 
-  Future<void> _syncCollectionDiffDelete(Diff diff, int collectionID) async {
+  Future<void> _syncCollectionDiffDelete(
+    Diff diff,
+    int collectionID, {
+    Map<int, EnteFile>? deletedLocalCandidates,
+  }) async {
     final fileIDs = diff.deletedFiles.map((f) => f.uploadedFileID!).toList();
     final collectionFiles = (await _db.getFilesFromIDs(
       fileIDs,
     )).where((file) => file.collectionID == collectionID).toList();
+    if (deletedLocalCandidates != null) {
+      final userID = _config.getUserID();
+      for (final file in collectionFiles) {
+        final uploadID = file.uploadedFileID;
+        final localID = file.localID;
+        if (uploadID != null &&
+            localID != null &&
+            localID.isNotEmpty &&
+            file.ownerID == userID) {
+          deletedLocalCandidates[uploadID] = file;
+        }
+      }
+    }
     final localDeleteCount = await _db.deleteFilesFromCollection(
       collectionID,
       fileIDs,

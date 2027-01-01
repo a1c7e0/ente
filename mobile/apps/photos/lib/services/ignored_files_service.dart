@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:logging/logging.dart';
+import 'package:photo_manager/photo_manager.dart';
 import "package:photos/core/errors.dart";
 import 'package:photos/db/ignored_files_db.dart';
 import 'package:photos/models/file/file.dart';
 import 'package:photos/models/ignored_file.dart';
+import 'package:photos/module/metadata/local_file.dart';
 
 class IgnoredFilesService {
   final _logger = Logger("IgnoredFilesService");
@@ -32,6 +34,61 @@ class IgnoredFilesService {
       }
     }
     return _db.insertMultiple(ignoredFiles);
+  }
+
+  // Only pass rows that already existed with a localID in this device's
+  // FilesDB (never raw remote TrashFile IDs, which can collide across Android
+  // devices).
+  Future<void> ignoreDeletedLocalFiles(
+    List<EnteFile> deletedFiles, {
+    Future<AssetEntity?> Function(String localID)? assetLoader,
+  }) async {
+    final ignoredFiles = <IgnoredFile>[];
+    final seenIDs = <String>{};
+
+    void addForMeta(String localID, String? title, String? folder) {
+      if (Platform.isAndroid &&
+          ((title?.isEmpty ?? true) || (folder?.isEmpty ?? true))) {
+        return;
+      }
+      final candidate = IgnoredFile(
+        localID,
+        title ?? '',
+        folder ?? '',
+        kIgnoreReasonTrash,
+      );
+      final id = _idForIgnoredFile(candidate);
+      if (id != null && seenIDs.add(id)) {
+        ignoredFiles.add(candidate);
+      }
+    }
+
+    for (final file in deletedFiles) {
+      final localID = file.localID;
+      if (localID == null || localID.isEmpty) continue;
+      addForMeta(localID, file.title, file.deviceFolder);
+      if (!Platform.isAndroid) continue;
+      try {
+        final asset = await (assetLoader ?? AssetEntity.fromId)(localID);
+        if (asset != null) {
+          addForMeta(
+            localID,
+            (asset.title?.isNotEmpty ?? false) ? asset.title : file.title,
+            deviceFolderNameFromRelativePath(asset.relativePath) ??
+                file.deviceFolder,
+          );
+        }
+      } catch (e) {
+        _logger.fine(
+          "Failed to inspect local asset $localID while recording ignore",
+          e,
+        );
+      }
+    }
+
+    if (ignoredFiles.isNotEmpty) {
+      await cacheAndInsert(ignoredFiles);
+    }
   }
 
   // The caller supplies a fully loaded map so this remains synchronous.
